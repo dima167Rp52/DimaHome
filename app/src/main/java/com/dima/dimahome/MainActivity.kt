@@ -156,7 +156,7 @@ class MainActivity : Activity() {
             for (i in 0 until scenarios.length()) {
                 val item = scenarios.optJSONObject(i) ?: continue
                 val id = item.optString("id")
-                val name = item.optString("name", "Сценарий")
+                val name = item.optString("name").ifBlank { "Сценарий" }
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -173,17 +173,55 @@ class MainActivity : Activity() {
             }
         }
 
+        // В ответе Яндекса room у устройства содержит ID комнаты, а не её название.
+        val roomNames = HashMap<String, String>()
+        val rooms = data.optJSONArray("rooms")
+        if (rooms != null) {
+            for (i in 0 until rooms.length()) {
+                val room = rooms.optJSONObject(i) ?: continue
+                val roomId = room.optString("id")
+                val roomName = room.optString("name")
+                if (roomId.isNotBlank() && roomName.isNotBlank()) {
+                    roomNames[roomId] = roomName
+                }
+            }
+        }
+
         val devices = data.optJSONArray("devices")
-        if (devices == null || devices.length() == 0) {
-            devicesBox.addView(card("Устройства не найдены", "Проверь наличие устройств в приложении «Дом с Алисой» и разрешение iot:view."))
+        val deviceCount = devices?.length() ?: 0
+        devicesBox.addView(label("Найдено устройств: $deviceCount", 13, muted))
+        devicesBox.addView(gap(7))
+
+        if (deviceCount == 0) {
+            devicesBox.addView(card(
+                "Яндекс не вернул устройства",
+                "Сценарии загрузились, но массив devices в ответе API пустой. Нажми «Обновить устройства и сценарии». Если ничего не изменится, пришли экран этого раздела — добавим просмотр технического ответа API."
+            ))
         } else {
-            for (i in 0 until devices.length()) {
-                val item = devices.optJSONObject(i) ?: continue
-                val name = item.optString("name", "Устройство")
-                val type = item.optString("type", "Умное устройство")
-                val room = item.optString("room")
-                val info = if (room.isNotBlank() && room != "null") "$type • $room" else type
-                devicesBox.addView(card(name, info))
+            for (i in 0 until deviceCount) {
+                val item = devices?.optJSONObject(i) ?: continue
+                val name = item.optString("name").ifBlank { "Устройство без названия" }
+                val type = item.optString("type")
+                val roomId = item.optString("room")
+                val roomName = roomNames[roomId].orEmpty()
+                val typeLabel = when (type) {
+                    "devices.types.smart_speaker.yandex.station" -> "🔊 Яндекс Станция"
+                    "devices.types.light" -> "💡 Освещение"
+                    "devices.types.socket" -> "🔌 Розетка"
+                    "devices.types.sensor" -> "📡 Датчик"
+                    "devices.types.thermostat" -> "🌡️ Термостат"
+                    "devices.types.thermostat.ac" -> "❄️ Кондиционер"
+                    "devices.types.media_device" -> "📺 Медиоустройство"
+                    "devices.types.cooking" -> "🍳 Кухонное устройство"
+                    "devices.types.vacuum_cleaner" -> "🧹 Пылесос"
+                    else -> if (type.isBlank()) "Тип не указан" else type.removePrefix("devices.types.")
+                }
+                val details = buildString {
+                    append(typeLabel)
+                    if (roomName.isNotBlank()) append(" • $roomName")
+                    else if (roomId.isNotBlank() && roomId != "null") append(" • Комната: $roomId")
+                }
+                devicesBox.addView(card(name, details))
                 devicesBox.addView(gap(7))
             }
         }
